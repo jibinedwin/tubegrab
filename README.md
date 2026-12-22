@@ -1,209 +1,214 @@
 # TubeGrab
 
-A lightweight Windows desktop application for downloading YouTube videos and audio in high quality.
-The interface is built with PySide6. Downloads use yt-dlp and FFmpeg. Settings and history are stored as JSON files (`settings.json` and `history.json`) in `%APPDATA%\TubeGrab\`.
+A lightweight native Windows desktop downloader for YouTube and Instagram, written in Rust with `egui`/`eframe`. It uses external `yt-dlp` and FFmpeg binaries to fetch and convert media, and stores settings and history as plain JSON files — no accounts, no telemetry, no trackers.
+
+The release executable is about **3.6 MB**.
 
 ## Features
 
-- Video downloads in 144p, 240p, 360p, 480p, 720p, 1080p, 1440p, 2160p, and 4320p when the video offers them.
-- Video containers: MP4 and MKV.
-- Audio-only downloads: MP3, M4A, WAV, and FLAC.
-- Audio quality: 64, 128, 192, 256, 320 kbps, or the original audio without re-encoding (if the container allows it).
-- Automatic detection of available resolutions, audio streams, and estimated file sizes.
-- Video preview with thumbnail, title, channel, duration, and views.
-- Download queue with a configurable limit (1 to 5 at the same time).
-- Live progress: percentage, speed, time left, and downloaded size.
-- Pause, resume, cancel, retry, and duplicate prevention.
-- Download history with search, open file, open folder, and delete.
-- Light and dark themes, smooth page transitions, and a clean card layout.
-- Settings for folders, formats, quality, queue size, file naming, notifications, and history.
-- Desktop notification when a download finishes.
-- Custom output file names and an option to open the download folder when a download finishes.
+- **YouTube**
+  - Video downloads in 144p, 240p, 360p, 480p, 720p, 1080p, 1440p, 2160p, and 4320p when the video offers them.
+  - Video containers: MP4 and MKV.
+  - Audio-only downloads: MP3, M4A, WAV, and FLAC.
+  - Audio bitrates: 64, 128, 192, 256, 320 kbps, or best/original audio.
+  - Automatic detection of available heights, audio streams, and estimated file sizes.
+  - Preview with thumbnail, title, channel, duration, views, and audio source quality.
+- **Instagram**
+  - Public Reels, video posts, and TV links.
+  - Multi-video carousel support with per-item selection.
+  - MP4 output with a configurable Instagram download folder.
+- **Downloads**
+  - Queue with configurable concurrency (1–5 simultaneous downloads, default 2).
+  - Live percentage, speed, ETA, and downloaded size.
+  - Pause, resume, cancel, retry, pause all, resume all, and clear finished.
+  - Duplicate prevention for active tasks.
+  - One automatic retry on transient network errors.
+- **History**
+  - Search by title or channel, filter by platform.
+  - Open file, open folder, delete one entry, or clear all.
+- **Interface**
+  - Dark and light themes.
+  - Sidebar navigation: YouTube, Instagram, Downloads, History, Settings, About.
+  - Responsive, centred content column with card layout.
+- **Settings**
+  - Download, Instagram, and temporary folders.
+  - Default video/audio format and quality.
+  - Automatic file naming and open-folder-on-finish.
+  - System status for FFmpeg and yt-dlp.
 
 ## Requirements
 
 - Windows 10 or Windows 11
-- Python 3.10 or newer
+- [Rust](https://rustup.rs/) (recent stable toolchain) — only needed to build from source
+- `yt-dlp` and FFmpeg (see below)
 - An internet connection
-- FFmpeg (see below)
 
-The app works with 8 GB RAM and does not need a dedicated GPU.
+The app runs on 8 GB RAM and does not need a dedicated GPU.
 
-## Installation
+## FFmpeg and yt-dlp setup
 
-1. Open a terminal in the project folder.
+TubeGrab does not bundle these tools itself. Place them in one of these locations:
 
-2. Create and activate a virtual environment (recommended):
-
-   ```bat
-   python -m venv .venv
-   .venv\Scripts\activate
+1. **Recommended — bundled `bin` folder next to the app**
    ```
-
-3. Install the dependencies:
-
-   ```bat
-   pip install -r requirements.txt
+   TubeGrab\
+     tubegrab.exe
+     bin\
+       ffmpeg.exe
+       yt-dlp.exe
    ```
+2. On your `PATH`.
+3. FFmpeg is also checked in:
+   - `%USERPROFILE%\ffmpeg\bin\ffmpeg.exe`
+   - `C:\ffmpeg\bin\ffmpeg.exe`
 
-4. FFmpeg setup:
+The Settings and About pages show which binaries were found.
 
-   - The dependencies include `imageio-ffmpeg`, which ships a full FFmpeg build. TubeGrab uses it automatically when no other FFmpeg is found.
-   - You can also install FFmpeg yourself and add it to PATH, or copy `ffmpeg.exe` into a `bin` folder in the project root. The app checks these places first.
-   - The Settings page shows which FFmpeg file the app uses.
+## Build and run
 
-5. Start the application:
+```powershell
+# Run in debug mode
+cargo run
 
-   ```bat
-   python main.py
-   ```
+# Build optimized release executable
+cargo build --release
+
+# Run tests
+cargo test
+```
+
+The release executable is written to `target\release\tubegrab.exe`.
+
+An offline/self-contained folder can be assembled as:
+
+```
+dist\TubeGrab\
+  tubegrab.exe
+  bin\ffmpeg.exe
+  bin\yt-dlp.exe
+```
 
 ## Usage
 
-1. Paste a YouTube video link into the URL field. You can use the Paste button, then press Analyze (or Enter).
-2. Check the preview: title, channel, duration, views, thumbnail, and available audio source quality.
-3. Choose Video or Audio only.
-4. Choose a quality and a format. The estimated size updates with your choice.
-5. Optionally type a custom file name.
-6. Press Download. The app opens the Downloads page and starts the task.
+### YouTube
+
+1. Open the **YouTube** section.
+2. Paste a video link (`watch`, `youtu.be`, `shorts`, `embed`, `live`, or `v` links are accepted) and press **Analyze** or Enter.
+3. Review the preview: title, channel, duration, views, thumbnail, and available sizes.
+4. Choose **Video** or **Audio only**.
+5. Pick quality/bitrate and format. Estimated size updates with your choice.
+6. Optionally enter a custom file name.
+7. Press **Download**. The app switches to the Downloads page.
+
+### Instagram
+
+1. Open the **Instagram** section.
+2. Paste a public post, Reel, or TV link and press **Analyze**.
+3. For carousels, select the video items to download.
+4. Choose an output folder and optional file name.
+5. Press **Download** / **Download Selected**.
 
 ### Quality and format notes
 
-- Video downloads pick the best video stream for the chosen height and the best audio stream, then merge them with FFmpeg.
-- If a video has no MP4 stream at the chosen height, the app uses the best available stream. FFmpeg may then save an MKV file instead of MP4, because that container supports the codecs.
-- Audio downloads use the best audio stream by default. MP3, WAV, and FLAC are converted with FFmpeg. M4A copies the original AAC audio when possible.
-- File names include the quality, for example `Title [video_id] 1080p.mp4` or `Title [video_id] 320kbps.mp3`. This keeps different versions of one video apart.
-- If automatic file naming is off, the file is named with the video ID and quality. A custom file name always wins.
+- Video downloads select the best video stream for the chosen height plus the best audio stream, then merge them with FFmpeg.
+- If no MP4 stream exists at the chosen height, the best available stream is used. FFmpeg may produce an MKV instead because that container supports the codecs.
+- Audio downloads use the best audio stream by default. MP3, WAV, and FLAC are converted with FFmpeg. M4A keeps the original AAC audio when possible.
+- Automatic names include the quality, e.g. `Title [video_id] 1080p.mp4` or `Title [video_id] 320kbps.mp3`.
+- With automatic naming turned off, files are named `<video_id> <quality>.<ext>`. A custom name always wins.
 
 ### Downloads page
 
-- Percentage, speed, time left, and size update while a download runs.
-- Pause stops the network transfer and keeps the partial file. Resume continues from the saved part.
-- Cancel stops the task and removes incomplete temporary files.
-- Failed downloads show the reason and offer Retry.
-- The same video, mode, quality, and format cannot be added twice while it is queued, paused, or running.
+- Progress, speed, ETA, and size update while a download runs.
+- **Pause** stops the transfer and keeps partial files; **Resume** continues from the saved part.
+- **Cancel** stops the task and removes incomplete temporary files.
+- Failed downloads show a readable reason and offer **Retry**.
+- The same video, mode, quality, and format cannot be queued twice while the task is active.
 
-### History
+## Storage
 
-Every completed download is saved in `%APPDATA%\TubeGrab\history.json`.
-Settings are saved in `%APPDATA%\TubeGrab\settings.json`.
-The History page can search, open the file, open its folder, delete one entry, or clear all entries.
-Clearing history does not delete files from disk.
+Data is stored in `%APPDATA%\TubeGrab\`:
 
-### Settings
+- `settings.json` — preferences (folders, defaults, concurrency, theme, naming).
+- `history.json` — completed downloads with file path, quality, size, and timestamp.
 
-Settings are saved immediately.
-
-| Setting | Meaning |
-| --- | --- |
-| Download folder | Final output folder |
-| Temporary files | Folder for `.part` files and merge fragments |
-| Maximum simultaneous downloads | Queue limit, 1 to 5 |
-| Automatic file naming | Use the video title and quality in file names |
-| Default video/audio format | Defaults on the Home page |
-| Preferred video/audio quality | Default quality selection |
-| Theme | Dark or light |
-| Notifications | Desktop alert when a task completes |
-| Open folder on finish | Open the output folder after a task completes |
-| Clear history | Remove all history entries |
+Writes are atomic (temporary file + rename). If a JSON file is malformed, it is moved to `<file>.corrupt` and the app starts fresh for that file.
 
 Default folders:
 
 - Downloads: `%USERPROFILE%\Downloads\TubeGrab`
+- Instagram: `%USERPROFILE%\Downloads\TubeGrab\Instagram`
 - Temporary files: `%TEMP%\TubeGrab_tmp`
+
+Clearing history does not delete downloaded files from disk.
 
 ## Project structure
 
 ```
-main.py                     Application entry point
-requirements.txt            Python dependencies
-app/
-  config.py                 Names, versions, default paths
+Cargo.toml                  Dependencies and size-optimized release profile
+Cargo.lock                  Locked dependency versions
+src/
+  main.rs                   Application entry point (Tokio runtime, Storage, eframe)
+  lib.rs                    Exposes `core` for integration tests
   core/
-    url_utils.py            YouTube URL validation and normalisation
-    extractor.py            Video metadata extraction (yt-dlp)
-    formats.py              Quality labels and size formatting
-    downloader.py           Download task, yt-dlp worker, pause/cancel
-    queue_manager.py        Queue, concurrency limit, history writes
-    ffmpeg_tools.py         FFmpeg discovery
-    storage.py              Settings and history storage
-    errors.py               User-facing error messages
+    config.rs               App names, versions, default paths
+    url_utils.rs            YouTube URL parsing and normalization
+    instagram_url.rs        Instagram URL parsing and normalization
+    extractor.rs            YouTube metadata extraction via yt-dlp JSON
+    instagram_extractor.rs  Instagram metadata and carousel parsing
+    formats.rs              Quality labels, formatting, filename sanitizing
+    downloader.rs           Download task/state, yt-dlp arguments, output resolution
+    queue_manager.rs        Queue, concurrency, process execution, retries, history
+    process_manager.rs      Hidden-window yt-dlp process spawning
+    ffmpeg_tools.rs         ffmpeg/yt-dlp discovery
+    storage.rs              JSON settings/history with atomic writes
+    errors.rs               Error types and readable error messages
   ui/
-    main_window.py          Window frame, sidebar, page switching
-    home_page.py            URL input, preview, quality choice
-    downloads_page.py       Live download cards
-    history_page.py         History table
-    settings_page.py        Settings form
-    about_page.py           Version, environment, legal notice
-    widgets.py              Cards, navigation, download card, empty state
-    theme.py                Light and dark stylesheets
-    icons.py                SVG icon set and app logo
+    main_window.rs          Sidebar navigation and page routing
+    home_page.rs            YouTube page (URL, preview, quality, download)
+    instagram_page.rs       Instagram page (URL, preview, carousel selection)
+    downloads_page.rs       Live download cards and controls
+    history_page.rs         Searchable history list
+    settings_page.rs        Settings form
+    about_page.rs           Version, environment, legal notice
+    widgets.rs              Cards, buttons, chips, banners, thumbnails
+    theme.rs                Dark/light palettes and styling constants
+tests/
+  core_tests.rs             URL, format, error, storage, and queue tests
 ```
-
-The interface and the download services are separate. The UI never runs a download on the main thread. Each task runs on its own QThread and reports progress with Qt signals.
 
 ## How it works
 
-1. `url_utils` validates the link and builds a canonical watch URL.
-2. `extractor` asks yt-dlp for metadata without downloading. It detects heights, audio streams, and size estimates.
-3. `download_manager` creates a task and starts it when a slot is free.
-4. The worker builds yt-dlp options: a format selector, an output template, FFmpeg location, and progress hooks.
-5. yt-dlp downloads into the temporary folder. FFmpeg merges video and audio, or converts audio to the chosen format.
-6. The finished file is moved to the download folder. The task resolves the real file path and writes one history row.
+1. The URL is validated and normalized in `url_utils` or `instagram_url`.
+2. `extractor` / `instagram_extractor` runs `yt-dlp --dump-single-json` asynchronously to gather metadata.
+3. `DownloadManager` creates a task, fills defaults from storage, prevents duplicates, and starts it when a concurrency slot is free.
+4. `build_yt_dlp_args` builds the format selector, output template, FFmpeg location, and progress markers.
+5. yt-dlp downloads into the temporary folder; FFmpeg merges video/audio or converts audio.
+6. Progress lines (`TG_PROG:`) update the UI live; the finished file path (`TG_FILE:`) resolves the output.
+7. The file is recorded in `history.json`; optional folder-open is performed.
 
-Pause and cancel set a flag. The progress hook raises yt-dlp's cancel exception, which stops the transfer safely. A paused task keeps its `.part` file. Resume starts a new yt-dlp run with continuation enabled, so it continues from that part.
-
-## Tests performed
-
-These checks were run on Windows with Python 3.12, yt-dlp 2026.11.23, PySide6 6.12.1, and FFmpeg 9.0.1:
-
-- URL validation: watch, short, shorts, playlist, non-YouTube, and Enter key.
-- Metadata for a public video: title, channel, duration, views, thumbnail, all 8 detected resolutions, audio streams, and size estimates.
-- Video downloads: 144p MP4, 240p MP4, 360p MP4, and 1080p MKV. Files were merged and checked with ffprobe (video and audio streams present).
-- Audio downloads: MP3 128 kbps, M4A (original), FLAC, and WAV. Files were checked with ffprobe.
-- Pause and resume in the middle of a 360p download. The task paused, resumed from the partial file, merged, and completed.
-- Cancel of a 2160p download. The task stopped and left no partial files.
-- Queue limit of one with two tasks, duplicate prevention, automatic start of the next task, and history write.
-- Invalid, playlist, and deleted-video links with readable error messages.
-- Settings: theme switch, default quality selection, history clear, and settings writes.
-- Interface: screenshots of all pages in dark and light themes, download in progress, and completed state.
-
-During testing, YouTube occasionally returned HTTP 403 for a format. The app retried once and completed. If the error continues, update yt-dlp.
+Pause and cancel set atomic flags; the running yt-dlp process is terminated safely. Paused tasks keep `.part` files and resume with `--continue`.
 
 ## Limitations
 
 - Live streams, private videos, members-only videos, age-restricted videos, and region-blocked videos cannot be downloaded.
-- Playlists are not supported. The app tells the user when a playlist link is given.
-- YouTube changes often. Update yt-dlp when downloads stop working:
+- Playlists are not supported. Use a single video URL.
+- Instagram Stories, private accounts, and image-only posts are not supported.
+- No cookies or account sign-in; content requiring a signed-in session cannot be downloaded.
+- Downloads depend on the formats YouTube/Instagram serve to your region and connection.
+- YouTube changes frequently. Update yt-dlp if downloads stop working:
 
-  ```bat
-  pip install -U yt-dlp
+  ```powershell
+  yt-dlp -U
   ```
-
-- yt-dlp warns when no JavaScript runtime is installed. Installing [Deno](https://deno.com/) can make more formats available. The app does not install it for you.
-- Downloads depend on the formats YouTube serves to your region and connection.
-- The app does not use cookies or account sign-in. It cannot download content that needs a signed-in session.
 
 ## Troubleshooting
 
-- **"FFmpeg was not found"**: run `pip install imageio-ffmpeg`, or install FFmpeg and add it to PATH, then restart.
-- **"YouTube denied the request (HTTP 403)"**: update yt-dlp and try again later. Use Retry on the download card.
-- **No sound in a merged file**: use MKV or a lower quality. Some high-resolution streams use audio codecs that MP4 does not accept.
-- **File not found in history**: the file was moved or deleted outside the app. History stores the old path.
-- **Slow start**: metadata analysis needs a moment; the app shows "Analyzing..." and does not freeze.
-- **A download is stuck at 100%**: FFmpeg is merging or converting. This can take a few seconds for large files.
+- **"FFmpeg was not found" / "yt-dlp executable was not found"**: place the executables in the `bin` folder next to `tubegrab.exe` or add them to `PATH`, then restart.
+- **HTTP 403 / 429**: update yt-dlp and use Retry. Wait a few minutes for rate limits.
+- **No sound in a merged file**: use MKV or a lower quality; some high-resolution streams use audio codecs that MP4 does not accept.
+- **File missing in history**: the file was moved or deleted outside the app.
+- **Download appears stuck at 100%**: FFmpeg is merging or converting. This can take a few seconds for large files.
 
 ## Legal notice
 
-Use TubeGrab only for content that you own, have permission to download, or are otherwise legally authorised to access. The app does not bypass DRM, paywalls, access restrictions, or YouTube's technical protection measures. It does not store YouTube credentials or cookies. You are responsible for following YouTube's Terms of Service and the copyright laws of your country.
-
-## Optional: build a Windows executable
-
-Install PyInstaller and build from the project root:
-
-```bat
-pip install pyinstaller
-pyinstaller --noconfirm --windowed --name TubeGrab main.py
-```
-
-The executable is written to `dist\TubeGrab\`. Keep `ffmpeg.exe` next to it in a `bin` folder, or install `imageio-ffmpeg` in the build environment. Automatic updates are not included; update the source and yt-dlp manually.
+Use TubeGrab only for content that you own, have permission to download, or are otherwise legally authorised to access. The app does not bypass DRM, paywalls, access restrictions, or platform protection measures. It does not store credentials or cookies. You are responsible for following the terms of service and copyright laws of your country.
