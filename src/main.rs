@@ -7,6 +7,9 @@ use crate::core::config;
 use crate::core::storage::Storage;
 use crate::ui::main_window::TubeGrabApp;
 
+const ICON_SIZE: u32 = 128;
+const ICON_RGBA: &[u8] = include_bytes!("../assets/icon.rgba");
+
 fn main() -> eframe::Result<()> {
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -24,7 +27,12 @@ fn main() -> eframe::Result<()> {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1240.0, 820.0])
             .with_min_inner_size([1020.0, 700.0])
-            .with_title(config::APP_TITLE),
+            .with_title(config::APP_TITLE)
+            .with_icon(egui::IconData {
+                rgba: ICON_RGBA.to_vec(),
+                width: ICON_SIZE,
+                height: ICON_SIZE,
+            }),
         ..Default::default()
     };
 
