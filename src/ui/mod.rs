@@ -1,0 +1,9 @@
+pub mod about_page;
+pub mod downloads_page;
+pub mod history_page;
+pub mod home_page;
+pub mod instagram_page;
+pub mod main_window;
+pub mod settings_page;
+pub mod theme;
+pub mod widgets;
