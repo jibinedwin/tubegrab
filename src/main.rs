@@ -26,7 +26,7 @@ fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1240.0, 820.0])
-            .with_min_inner_size([1020.0, 700.0])
+            .with_min_inner_size([820.0, 640.0])
             .with_title(config::APP_TITLE)
             .with_icon(egui::IconData {
                 rgba: ICON_RGBA.to_vec(),

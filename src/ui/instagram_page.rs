@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
-use egui::{ColorImage, Label, Layout, RichText, TextureHandle};
+use egui::{Align, Label, Layout, RichText, TextureHandle};
 use tokio::runtime::Handle;
 
 use crate::core::downloader::DownloadSpec;
@@ -11,10 +11,14 @@ use crate::core::instagram_url::normalize_instagram_url;
 use crate::core::queue_manager::DownloadManager;
 use crate::core::storage::Storage;
 
-use super::theme::{ThemePalette, SPACE_LG, SPACE_MD, SPACE_SM};
+use super::theme::{
+    is_compact, ThemePalette, CARD_TITLE_SIZE, LABEL_SIZE, META_SIZE, SECTION_TITLE_SIZE, SPACE_LG,
+    SPACE_MD, SPACE_SM, SPACE_XS,
+};
 use super::widgets::{
-    banner, card_frame, chip_label, field_label, page_header, poll_thumbnail_texture,
-    primary_button, secondary_button, spawn_thumbnail_fetch, subtle_frame, text_input,
+    banner, card, chip_label, field_label, loading_indicator, page_header, poll_thumbnail_texture,
+    preview_placeholder, primary_button, quiet_button, secondary_button, spawn_thumbnail_fetch,
+    subtle_frame, text_input, BannerKind, ThumbnailResult,
 };
 
 const OPTION_LABEL_WIDTH: f32 = 64.0;
@@ -32,8 +36,9 @@ pub struct InstagramPage {
     outdir: String,
     custom_name: String,
     pending_result: Arc<Mutex<Option<Result<InstagramMediaInfo, String>>>>,
-    pending_thumb: Arc<Mutex<Option<ColorImage>>>,
+    pending_thumb: Arc<Mutex<Option<ThumbnailResult>>>,
     thumb_texture: Option<TextureHandle>,
+    thumb_failed: bool,
 }
 
 impl InstagramPage {
@@ -54,6 +59,7 @@ impl InstagramPage {
             pending_result: Arc::new(Mutex::new(None)),
             pending_thumb: Arc::new(Mutex::new(None)),
             thumb_texture: None,
+            thumb_failed: false,
         }
     }
 
@@ -67,6 +73,7 @@ impl InstagramPage {
                     let thumb_url = info.thumbnail.clone();
                     self.info = Some(info);
                     self.thumb_texture = None;
+                    self.thumb_failed = false;
                     spawn_thumbnail_fetch(
                         &self.rt,
                         thumb_url,
@@ -79,12 +86,14 @@ impl InstagramPage {
                 }
             }
         }
-        poll_thumbnail_texture(
+        if poll_thumbnail_texture(
             ui.ctx(),
             "ig_thumb",
             &self.pending_thumb,
             &mut self.thumb_texture,
-        );
+        ) {
+            self.thumb_failed = true;
+        }
 
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
@@ -99,47 +108,95 @@ impl InstagramPage {
                 // ---------------------------------------------------------
                 // Link form
                 // ---------------------------------------------------------
-                card_frame(p).show(ui, |ui| {
-                    ui.label(RichText::new("Post link").size(13.0).color(p.muted));
-                    ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        let buttons_w = 76.0 + 112.0 + 16.0;
-                        let input_w = (ui.available_width() - buttons_w).max(180.0);
+                let compact = is_compact(ui);
+                card(ui, p, |ui| {
+                    ui.label(RichText::new("Post link").size(LABEL_SIZE).color(p.muted));
+                    ui.add_space(SPACE_XS);
+
+                    let mut clear_clicked = false;
+                    let mut analyze_clicked = false;
+
+                    let resp = if compact {
                         let resp = text_input(
                             ui,
                             &mut self.url_input,
                             "https://www.instagram.com/reel/...",
-                            input_w,
+                            ui.available_width(),
                         );
-                        if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                            self.start_analyze(ui.ctx().clone());
-                        }
-                        if secondary_button(ui, p, "Clear").clicked() {
-                            self.url_input.clear();
-                            self.error_msg.clear();
-                            self.status_msg.clear();
-                            self.info = None;
-                            self.thumb_texture = None;
-                        }
-                        ui.add_enabled_ui(!self.analyzing, |ui| {
-                            let label = if self.analyzing {
-                                "Analyzing..."
-                            } else {
-                                "Analyze"
-                            };
-                            if primary_button(ui, p, label).clicked() {
-                                self.start_analyze(ui.ctx().clone());
+                        ui.add_space(SPACE_SM);
+                        ui.horizontal_wrapped(|ui| {
+                            if quiet_button(ui, p, "Clear").clicked() {
+                                clear_clicked = true;
+                            }
+                            ui.add_enabled_ui(!self.analyzing, |ui| {
+                                let label = if self.analyzing {
+                                    "Analyzing..."
+                                } else {
+                                    "Analyze"
+                                };
+                                if primary_button(ui, p, label).clicked() {
+                                    analyze_clicked = true;
+                                }
+                            });
+                            if self.analyzing {
+                                loading_indicator(ui);
                             }
                         });
-                    });
+                        resp
+                    } else {
+                        ui.horizontal(|ui| {
+                            let buttons_w = 76.0 + 112.0 + 32.0 + 16.0;
+                            let input_w = (ui.available_width() - buttons_w).max(180.0);
+                            let resp = text_input(
+                                ui,
+                                &mut self.url_input,
+                                "https://www.instagram.com/reel/...",
+                                input_w,
+                            );
+                            if quiet_button(ui, p, "Clear").clicked() {
+                                clear_clicked = true;
+                            }
+                            ui.add_enabled_ui(!self.analyzing, |ui| {
+                                let label = if self.analyzing {
+                                    "Analyzing..."
+                                } else {
+                                    "Analyze"
+                                };
+                                if primary_button(ui, p, label).clicked() {
+                                    analyze_clicked = true;
+                                }
+                            });
+                            if self.analyzing {
+                                loading_indicator(ui);
+                            }
+                            resp
+                        })
+                        .inner
+                    };
+
+                    if clear_clicked {
+                        self.url_input.clear();
+                        self.error_msg.clear();
+                        self.status_msg.clear();
+                        self.info = None;
+                        self.thumb_texture = None;
+                        self.thumb_failed = false;
+                    }
+                    if analyze_clicked
+                        || (!self.analyzing
+                            && resp.lost_focus()
+                            && ui.input(|i| i.key_pressed(egui::Key::Enter)))
+                    {
+                        self.start_analyze(ui.ctx().clone());
+                    }
 
                     if !self.error_msg.is_empty() {
-                        ui.add_space(10.0);
-                        banner(ui, &self.error_msg, p.danger);
+                        ui.add_space(SPACE_MD);
+                        banner(ui, p, BannerKind::Error, &self.error_msg);
                     }
                     if !self.status_msg.is_empty() {
-                        ui.add_space(10.0);
-                        banner(ui, &self.status_msg, p.success);
+                        ui.add_space(SPACE_MD);
+                        banner(ui, p, BannerKind::Success, &self.status_msg);
                     }
                 });
 
@@ -148,71 +205,91 @@ impl InstagramPage {
                 // ---------------------------------------------------------
                 if let Some(info) = self.info.clone() {
                     ui.add_space(SPACE_LG);
-                    card_frame(p).show(ui, |ui| {
-                        ui.horizontal(|ui| {
+                    card(ui, p, |ui| {
+                        let compact = is_compact(ui);
+                        let preview_size = if compact {
+                            let width = ui.available_width().min(320.0);
+                            egui::vec2(width, width * 0.625)
+                        } else {
+                            egui::vec2(240.0, 150.0)
+                        };
+
+                        let preview = |ui: &mut egui::Ui| {
                             if let Some(tex) = &self.thumb_texture {
-                                ui.image((tex.id(), egui::vec2(210.0, 136.0)));
+                                ui.image((tex.id(), preview_size));
                             } else {
-                                subtle_frame(p).show(ui, |ui| {
-                                    ui.allocate_ui(egui::vec2(186.0, 112.0), |ui| {
-                                        ui.centered_and_justified(|ui| {
-                                            ui.label(
-                                                RichText::new("Loading preview...").color(p.muted),
-                                            );
-                                        });
-                                    });
-                                });
+                                preview_placeholder(
+                                    ui,
+                                    p,
+                                    preview_size,
+                                    if self.thumb_failed {
+                                        "Preview unavailable"
+                                    } else {
+                                        "Loading preview..."
+                                    },
+                                    !self.thumb_failed,
+                                );
                             }
-                            ui.add_space(SPACE_MD);
-                            ui.vertical(|ui| {
+                        };
+                        let details = |ui: &mut egui::Ui| {
+                            ui.horizontal_wrapped(|ui| {
                                 chip_label(ui, p, &info.content_type.to_uppercase());
-                                ui.add_space(6.0);
-                                ui.add(
-                                    Label::new(
-                                        RichText::new(&info.title)
-                                            .size(17.0)
-                                            .strong()
-                                            .color(p.text),
-                                    )
-                                    .truncate(),
-                                );
-                                ui.add_space(4.0);
-                                ui.add(
-                                    Label::new(
-                                        RichText::new(format!(
-                                            "{} · {}",
-                                            info.uploader,
-                                            info.duration_text()
-                                        ))
-                                        .size(13.0)
-                                        .color(p.muted),
-                                    )
-                                    .truncate(),
-                                );
                             });
-                        });
+                            ui.add_space(SPACE_XS);
+                            ui.add(
+                                Label::new(
+                                    RichText::new(&info.title)
+                                        .size(CARD_TITLE_SIZE)
+                                        .strong()
+                                        .color(p.text),
+                                )
+                                .wrap(),
+                            );
+                            ui.add_space(SPACE_XS);
+                            ui.add(
+                                Label::new(
+                                    RichText::new(format!(
+                                        "{} · {}",
+                                        info.uploader,
+                                        info.duration_text()
+                                    ))
+                                    .size(LABEL_SIZE)
+                                    .color(p.muted),
+                                )
+                                .wrap(),
+                            );
+                        };
+
+                        if compact {
+                            preview(ui);
+                            ui.add_space(SPACE_MD);
+                            details(ui);
+                        } else {
+                            ui.horizontal(|ui| {
+                                preview(ui);
+                                ui.add_space(SPACE_MD);
+                                ui.vertical(|ui| details(ui));
+                            });
+                        }
 
                         if info.is_carousel() {
-                            ui.add_space(SPACE_MD);
-                            ui.separator();
-                            ui.add_space(SPACE_MD);
-                            ui.horizontal(|ui| {
+                            ui.add_space(SPACE_LG);
+                            ui.horizontal_wrapped(|ui| {
                                 ui.label(
                                     RichText::new(format!(
                                         "Carousel items ({} of {} selected)",
                                         self.selected_items.len(),
                                         info.items.len()
                                     ))
-                                    .size(13.0)
+                                    .size(LABEL_SIZE)
                                     .strong()
                                     .color(p.text),
                                 );
-                                ui.add_space(SPACE_SM);
-                                if secondary_button(ui, p, "Select all").clicked() {
+                                if quiet_button(ui, p, "Select all").clicked() {
                                     self.selected_items =
                                         info.items.iter().map(|i| i.index).collect();
                                 }
-                                if secondary_button(ui, p, "Select none").clicked() {
+                                if quiet_button(ui, p, "Select none").clicked() {
                                     self.selected_items.clear();
                                 }
                             });
@@ -244,39 +321,81 @@ impl InstagramPage {
                             });
                         }
 
-                        ui.add_space(SPACE_MD);
-                        ui.separator();
+                        ui.add_space(SPACE_LG);
+                        ui.label(
+                            RichText::new("Download options")
+                                .size(SECTION_TITLE_SIZE)
+                                .strong()
+                                .color(p.text),
+                        );
                         ui.add_space(SPACE_MD);
 
-                        ui.horizontal(|ui| {
-                            field_label(ui, p, "Folder", OPTION_LABEL_WIDTH);
-                            let browse_w = 76.0 + 8.0;
-                            let input_w = (ui.available_width() - browse_w).max(180.0);
-                            text_input(ui, &mut self.outdir, "", input_w);
-                            ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
+                        let browse_w = 76.0 + 8.0;
+                        if compact {
+                            ui.label(RichText::new("Folder").size(LABEL_SIZE).color(p.muted));
+                            ui.add_space(SPACE_XS);
+                            ui.horizontal(|ui| {
+                                let input_w = (ui.available_width() - browse_w).max(180.0);
+                                text_input(ui, &mut self.outdir, "", input_w);
                                 if secondary_button(ui, p, "Browse").clicked() {
                                     if let Some(dir) = rfd::FileDialog::new().pick_folder() {
                                         self.outdir = dir.to_string_lossy().into_owned();
                                     }
                                 }
                             });
-                        });
+                        } else {
+                            ui.horizontal(|ui| {
+                                field_label(ui, p, "Folder", OPTION_LABEL_WIDTH);
+                                let input_w = (ui.available_width() - browse_w).max(180.0);
+                                text_input(ui, &mut self.outdir, "", input_w);
+                                if secondary_button(ui, p, "Browse").clicked() {
+                                    if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+                                        self.outdir = dir.to_string_lossy().into_owned();
+                                    }
+                                }
+                            });
+                        }
 
                         ui.add_space(SPACE_MD);
-                        ui.horizontal(|ui| {
-                            field_label(ui, p, "Filename", OPTION_LABEL_WIDTH);
-                            let input_w = ui.available_width().max(180.0);
+                        if compact {
+                            ui.label(
+                                RichText::new("Filename").size(LABEL_SIZE).color(p.muted),
+                            );
+                            ui.add_space(SPACE_XS);
                             text_input(
                                 ui,
                                 &mut self.custom_name,
                                 "Optional custom filename",
-                                input_w,
+                                ui.available_width(),
                             );
-                        });
+                        } else {
+                            ui.horizontal(|ui| {
+                                field_label(ui, p, "Filename", OPTION_LABEL_WIDTH);
+                                let input_w = ui.available_width();
+                                text_input(
+                                    ui,
+                                    &mut self.custom_name,
+                                    "Optional custom filename",
+                                    input_w,
+                                );
+                            });
+                        }
 
-                        ui.add_space(SPACE_SM);
-                        ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                            let can_download = !self.selected_items.is_empty();
+                        let can_download = !self.selected_items.is_empty();
+                        if !can_download {
+                            ui.add_space(SPACE_MD);
+                            ui.add(
+                                Label::new(
+                                    RichText::new("Select at least one carousel item to download.")
+                                        .size(META_SIZE)
+                                        .color(p.muted),
+                                )
+                                .wrap(),
+                            );
+                        }
+
+                        ui.add_space(SPACE_MD);
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.add_enabled_ui(can_download, |ui| {
                                 let btn_text = if info.is_carousel() {
                                     format!("Download Selected ({})", self.selected_items.len())

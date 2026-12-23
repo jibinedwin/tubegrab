@@ -5,10 +5,12 @@ use egui::{Label, RichText};
 use crate::core::formats::{format_size, quality_label};
 use crate::core::storage::{HistoryEntry, Storage};
 
-use super::theme::{ThemePalette, SPACE_LG};
+use super::theme::{
+    ThemePalette, CARD_TITLE_SIZE, LABEL_SIZE, META_SIZE, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS,
+};
 use super::widgets::{
-    card_frame, card_with_actions, chip_label, page_header_with_actions, secondary_button,
-    text_input,
+    card_with_actions, chip_label, destructive_button, empty_state, page_header_with_actions,
+    quiet_button, secondary_button, segmented_button, text_input,
 };
 
 pub struct HistoryPage {
@@ -47,76 +49,64 @@ impl HistoryPage {
             self.reload();
         }
 
+        let has_entries = !self.entries.is_empty();
         page_header_with_actions(
             ui,
             p,
             "Download history",
             "Every completed download is saved to your local history file.",
             |ui| {
-                let has_entries = !self.entries.is_empty();
+                if secondary_button(ui, p, "Refresh").clicked() {
+                    self.reload();
+                }
                 ui.add_enabled_ui(has_entries, |ui| {
-                    if secondary_button(ui, p, "Clear all").clicked() {
+                    if destructive_button(ui, p, "Clear all").clicked() {
                         let _ = self.storage.clear_history();
                         self.reload();
                     }
                 });
-                if secondary_button(ui, p, "Refresh").clicked() {
-                    self.reload();
-                }
             },
         );
 
         // Search and filter toolbar
         let mut reload = false;
-        ui.horizontal(|ui| {
-            let combo_w = 156.0;
-            let search_w = (ui.available_width() - combo_w - 8.0).max(180.0);
-            let resp = text_input(
-                ui,
-                &mut self.search_query,
-                "Search title or channel",
-                search_w,
-            );
-            if resp.changed() {
+        ui.label(
+            RichText::new("Search history")
+                .size(LABEL_SIZE)
+                .color(p.muted),
+        );
+        ui.add_space(SPACE_XS);
+        let resp = text_input(
+            ui,
+            &mut self.search_query,
+            "Search title or channel",
+            ui.available_width(),
+        );
+        if resp.changed() {
+            reload = true;
+        }
+
+        ui.add_space(SPACE_SM);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("Platform").size(LABEL_SIZE).color(p.muted));
+            let filters = [
+                ("", "All"),
+                ("youtube", "YouTube"),
+                ("instagram", "Instagram"),
+            ];
+            for (value, label) in filters {
+                if segmented_button(ui, p, self.platform_filter == value, label).clicked() {
+                    self.platform_filter = value.to_string();
+                    reload = true;
+                }
+            }
+            if (!self.search_query.is_empty() || !self.platform_filter.is_empty())
+                && quiet_button(ui, p, "Clear filters").clicked()
+            {
+                self.search_query.clear();
+                self.platform_filter.clear();
                 reload = true;
             }
-
-            let plat_label = match self.platform_filter.as_str() {
-                "youtube" => "YouTube",
-                "instagram" => "Instagram",
-                _ => "All platforms",
-            };
-            egui::ComboBox::from_id_salt("hist_plat")
-                .width(combo_w)
-                .selected_text(plat_label)
-                .show_ui(ui, |ui| {
-                    if ui
-                        .selectable_value(&mut self.platform_filter, String::new(), "All platforms")
-                        .clicked()
-                    {
-                        reload = true;
-                    }
-                    if ui
-                        .selectable_value(
-                            &mut self.platform_filter,
-                            "youtube".to_string(),
-                            "YouTube",
-                        )
-                        .clicked()
-                    {
-                        reload = true;
-                    }
-                    if ui
-                        .selectable_value(
-                            &mut self.platform_filter,
-                            "instagram".to_string(),
-                            "Instagram",
-                        )
-                        .clicked()
-                    {
-                        reload = true;
-                    }
-                });
         });
         if reload {
             self.reload();
@@ -124,29 +114,35 @@ impl HistoryPage {
         ui.add_space(SPACE_LG);
 
         if self.entries.is_empty() {
-            card_frame(p).show(ui, |ui| {
-                ui.vertical_centered(|ui| {
-                    ui.add_space(36.0);
-                    ui.label(
-                        RichText::new("History is empty")
-                            .size(16.0)
-                            .strong()
-                            .color(p.text),
-                    );
-                    ui.add_space(6.0);
-                    ui.add(
-                        Label::new(
-                            RichText::new(
-                                "Downloads that finish appear here with their file location and quality.",
-                            )
-                            .size(13.0)
-                            .color(p.muted),
-                        )
-                        .wrap(),
-                    );
-                    ui.add_space(36.0);
-                });
-            });
+            let has_filters =
+                !self.search_query.trim().is_empty() || !self.platform_filter.is_empty();
+            if has_filters {
+                let mut clear_filters = false;
+                empty_state(
+                    ui,
+                    p,
+                    "No matching downloads",
+                    "No history entries match your search or platform filter.",
+                    |ui| {
+                        if secondary_button(ui, p, "Clear filters").clicked() {
+                            clear_filters = true;
+                        }
+                    },
+                );
+                if clear_filters {
+                    self.search_query.clear();
+                    self.platform_filter.clear();
+                    self.reload();
+                }
+            } else {
+                empty_state(
+                    ui,
+                    p,
+                    "History is empty",
+                    "Downloads that finish appear here with their file location and quality.",
+                    |_ui| {},
+                );
+            }
             return;
         }
 
@@ -161,33 +157,33 @@ impl HistoryPage {
                         ui,
                         p,
                         |ui| {
-                            if secondary_button(ui, p, "Delete").clicked() {
-                                deleted_id = Some(entry.id);
-                            }
                             if !entry.filepath.is_empty() {
-                                if secondary_button(ui, p, "Folder").clicked() {
+                                if Path::new(&entry.filepath).exists()
+                                    && quiet_button(ui, p, "Open").clicked()
+                                {
+                                    let _ = open::that(&entry.filepath);
+                                }
+                                if quiet_button(ui, p, "Folder").clicked() {
                                     if let Some(parent) = Path::new(&entry.filepath).parent() {
                                         let _ = open::that(parent);
                                     }
                                 }
-                                if Path::new(&entry.filepath).exists()
-                                    && secondary_button(ui, p, "Open").clicked()
-                                {
-                                    let _ = open::that(&entry.filepath);
-                                }
+                            }
+                            if destructive_button(ui, p, "Delete").clicked() {
+                                deleted_id = Some(entry.id);
                             }
                         },
                         |ui| {
                             ui.add(
                                 Label::new(
                                     RichText::new(&entry.title)
-                                        .size(14.5)
+                                        .size(CARD_TITLE_SIZE)
                                         .strong()
                                         .color(p.text),
                                 )
-                                .truncate(),
+                                .wrap(),
                             );
-                            ui.add_space(6.0);
+                            ui.add_space(SPACE_SM);
 
                             let plat = if entry.platform == "instagram" {
                                 "Instagram"
@@ -217,12 +213,14 @@ impl HistoryPage {
                                     chip_label(ui, p, &format_size(entry.filesize));
                                 }
                                 ui.label(
-                                    RichText::new(&entry.created_at).size(11.5).color(p.muted),
+                                    RichText::new(&entry.created_at)
+                                        .size(META_SIZE)
+                                        .color(p.muted),
                                 );
                             });
                         },
                     );
-                    ui.add_space(10.0);
+                    ui.add_space(SPACE_MD);
                 }
             });
 

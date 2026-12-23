@@ -6,11 +6,19 @@ use crate::core::downloader::DownloadState;
 use crate::core::formats::{format_eta, format_size, format_speed};
 use crate::core::queue_manager::DownloadManager;
 
-use super::theme::{ThemePalette, SPACE_LG, SPACE_MD};
-use super::widgets::{
-    card_frame, card_with_actions, chip_label, page_header_with_actions, secondary_button,
-    status_badge,
+use super::theme::{
+    ThemePalette, CARD_TITLE_SIZE, LABEL_SIZE, META_SIZE, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS,
 };
+use super::widgets::{
+    card_with_actions, chip_label, destructive_button, empty_state, page_header_with_actions,
+    primary_button, quiet_button, secondary_button, status_badge,
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuickStart {
+    YouTube,
+    Instagram,
+}
 
 pub struct DownloadsPage {
     manager: DownloadManager,
@@ -21,7 +29,12 @@ impl DownloadsPage {
         Self { manager }
     }
 
-    pub fn ui(&mut self, ui: &mut egui::Ui, p: &ThemePalette) {
+    pub fn ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        p: &ThemePalette,
+        quick_start: &mut Option<QuickStart>,
+    ) {
         let tasks = self.manager.tasks_snapshot();
         let active_count = tasks
             .iter()
@@ -50,9 +63,9 @@ impl DownloadsPage {
             "Downloads",
             "Monitor active transfers, pause or resume, and open completed files.",
             |ui| {
-                ui.add_enabled_ui(terminal_count > 0, |ui| {
-                    if secondary_button(ui, p, "Clear finished").clicked() {
-                        self.manager.dismiss_finished();
+                ui.add_enabled_ui(active_count > 0, |ui| {
+                    if secondary_button(ui, p, "Pause all").clicked() {
+                        self.manager.pause_all();
                     }
                 });
                 ui.add_enabled_ui(paused_count > 0, |ui| {
@@ -60,45 +73,45 @@ impl DownloadsPage {
                         self.manager.resume_all();
                     }
                 });
-                ui.add_enabled_ui(active_count > 0, |ui| {
-                    if secondary_button(ui, p, "Pause all").clicked() {
-                        self.manager.pause_all();
+                ui.add_enabled_ui(terminal_count > 0, |ui| {
+                    if destructive_button(ui, p, "Clear finished").clicked() {
+                        self.manager.dismiss_finished();
                     }
                 });
             },
         );
 
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(
+                RichText::new("Queue")
+                    .size(LABEL_SIZE)
+                    .strong()
+                    .color(p.text),
+            );
             chip_label(ui, p, &format!("{active_count} active"));
             chip_label(ui, p, &format!("{queued_count} queued"));
             chip_label(ui, p, &format!("{done_count} completed"));
+            if paused_count > 0 {
+                chip_label(ui, p, &format!("{paused_count} paused"));
+            }
         });
         ui.add_space(SPACE_LG);
 
         if tasks.is_empty() {
-            card_frame(p).show(ui, |ui| {
-                ui.vertical_centered(|ui| {
-                    ui.add_space(36.0);
-                    ui.label(
-                        RichText::new("No downloads yet")
-                            .size(16.0)
-                            .strong()
-                            .color(p.text),
-                    );
-                    ui.add_space(6.0);
-                    ui.add(
-                        Label::new(
-                            RichText::new(
-                                "Analyze a YouTube or Instagram link and start a download. Progress appears here in real time.",
-                            )
-                            .size(13.0)
-                            .color(p.muted),
-                        )
-                        .wrap(),
-                    );
-                    ui.add_space(36.0);
-                });
-            });
+            empty_state(
+                ui,
+                p,
+                "No downloads yet",
+                "Analyze a YouTube or Instagram link to start a download. Progress appears here in real time.",
+                |ui| {
+                    if primary_button(ui, p, "Open YouTube").clicked() {
+                        *quick_start = Some(QuickStart::YouTube);
+                    }
+                    if secondary_button(ui, p, "Open Instagram").clicked() {
+                        *quick_start = Some(QuickStart::Instagram);
+                    }
+                },
+            );
             return;
         }
 
@@ -144,67 +157,78 @@ impl DownloadsPage {
                         )
                     };
 
-                    let badge_color = match state {
-                        DownloadState::Queued => p.muted,
-                        DownloadState::Downloading | DownloadState::Processing => p.info,
-                        DownloadState::Paused => p.warning,
-                        DownloadState::Completed => p.success,
-                        DownloadState::Failed | DownloadState::Cancelled => p.danger,
+                    let (badge_color, badge_bg, bar_color) = match state {
+                        DownloadState::Queued => (p.muted, p.surface2, p.muted),
+                        DownloadState::Downloading | DownloadState::Processing => {
+                            (p.info, p.info_bg, p.info)
+                        }
+                        DownloadState::Paused => (p.warning, p.warning_bg, p.warning),
+                        DownloadState::Completed => (p.success, p.success_bg, p.success),
+                        DownloadState::Failed | DownloadState::Cancelled => {
+                            (p.danger, p.danger_bg, p.danger)
+                        }
                     };
 
                     card_with_actions(
                         ui,
                         p,
                         |ui| {
-                            if state.is_terminal() && secondary_button(ui, p, "Remove").clicked() {
-                                self.manager.remove(&task_arc);
+                            if state == DownloadState::Completed && !filepath.is_empty() {
+                                if quiet_button(ui, p, "Open").clicked() {
+                                    let _ = open::that(&filepath);
+                                }
+                                if quiet_button(ui, p, "Folder").clicked() {
+                                    if let Some(parent) = Path::new(&filepath).parent() {
+                                        let _ = open::that(parent);
+                                    }
+                                }
                             }
                             if matches!(state, DownloadState::Failed | DownloadState::Cancelled)
                                 && secondary_button(ui, p, "Retry").clicked()
                             {
                                 self.manager.retry(&task_arc);
                             }
-                            if state == DownloadState::Completed && !filepath.is_empty() {
-                                if secondary_button(ui, p, "Folder").clicked() {
-                                    if let Some(parent) = Path::new(&filepath).parent() {
-                                        let _ = open::that(parent);
-                                    }
-                                }
-                                if secondary_button(ui, p, "Open").clicked() {
-                                    let _ = open::that(&filepath);
-                                }
-                            }
-                            if !state.is_terminal() && secondary_button(ui, p, "Cancel").clicked() {
-                                self.manager.cancel(&task_arc);
+                            if state.is_active() && secondary_button(ui, p, "Pause").clicked() {
+                                self.manager.pause(&task_arc);
                             }
                             if state == DownloadState::Paused
                                 && secondary_button(ui, p, "Resume").clicked()
                             {
                                 self.manager.resume(&task_arc);
                             }
-                            if state.is_active() && secondary_button(ui, p, "Pause").clicked() {
-                                self.manager.pause(&task_arc);
+                            if !state.is_terminal() && destructive_button(ui, p, "Cancel").clicked()
+                            {
+                                self.manager.cancel(&task_arc);
+                            }
+                            if state.is_terminal() && destructive_button(ui, p, "Remove").clicked()
+                            {
+                                self.manager.remove(&task_arc);
                             }
                         },
                         |ui| {
-                            ui.horizontal(|ui| {
+                            ui.horizontal_wrapped(|ui| {
                                 let plat_label = if platform == "instagram" {
                                     "Instagram"
                                 } else {
                                     "YouTube"
                                 };
                                 chip_label(ui, p, plat_label);
-                                status_badge(ui, state.label(), badge_color);
+                                status_badge(ui, p, state.label(), badge_color, badge_bg);
                             });
-                            ui.add_space(6.0);
+                            ui.add_space(SPACE_SM);
                             ui.add(
-                                Label::new(RichText::new(&title).size(15.0).strong().color(p.text))
-                                    .truncate(),
+                                Label::new(
+                                    RichText::new(&title)
+                                        .size(CARD_TITLE_SIZE)
+                                        .strong()
+                                        .color(p.text),
+                                )
+                                .wrap(),
                             );
-                            ui.add_space(2.0);
+                            ui.add_space(SPACE_XS);
                             ui.label(
                                 RichText::new(format!("{quality_text} · {container}"))
-                                    .size(12.0)
+                                    .size(META_SIZE)
                                     .color(p.muted),
                             );
 
@@ -213,12 +237,18 @@ impl DownloadsPage {
                             ui.add(
                                 egui::ProgressBar::new(progress)
                                     .desired_width(ui.available_width())
+                                    .fill(bar_color)
                                     .show_percentage(),
                             );
 
-                            ui.add_space(6.0);
+                            ui.add_space(SPACE_SM);
                             if !error.is_empty() {
-                                ui.label(RichText::new(&error).color(p.danger).size(12.0));
+                                ui.add(
+                                    Label::new(
+                                        RichText::new(&error).color(p.danger).size(META_SIZE),
+                                    )
+                                    .wrap(),
+                                );
                             } else {
                                 let details = if state == DownloadState::Downloading {
                                     format!(
@@ -233,7 +263,12 @@ impl DownloadsPage {
                                 } else {
                                     stage
                                 };
-                                ui.label(RichText::new(details).color(p.muted).size(12.0));
+                                ui.add(
+                                    Label::new(
+                                        RichText::new(details).color(p.muted).size(META_SIZE),
+                                    )
+                                    .wrap(),
+                                );
                             }
                         },
                     );
